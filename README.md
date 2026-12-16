@@ -2,8 +2,8 @@
   <img src="icon.png" alt="Just Following Orders Banner" width="700">
 
   <p>
-    <img src="[https://shields.io](https://img.shields.io/badge/version-v0.1--beta-orange)" alt="Version">
-    <img src="(https://img.shields.io/badge/status-active%20work--in--progress-yellow" alt="Status">
+    <img src="https://img.shields.io/badge/version-v0.1--beta-orange" alt="Version">
+    <img src="https://img.shields.io/badge/status-active%20work--in--progress-yellow" alt="Status">
   </p>
 
   <h3>
