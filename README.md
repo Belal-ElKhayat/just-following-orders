@@ -1,13 +1,17 @@
-# Just Following Orders
-![App Icon](icon.png)
+<div align="center">
+  <img src="icon.png" alt="Just Following Orders Banner" width="700">
 
+  <p>
+    <img src="[https://shields.io](https://img.shields.io/badge/version-v0.1--beta-orange)" alt="Version">
+    <img src="(https://img.shields.io/badge/status-active%20work--in--progress-yellow" alt="Status">
+  </p>
 
-![Version](https://img.shields.io/badge/version-v0.1--beta-orange) ![Status](https://img.shields.io/badge/status-active%20work--in--progress-yellow)
+  <h3>
+    🚢 <a href="https://just-following-orders-zcfsoa.freebuff.site/">Play Live Beta in Browser</a>
+  </h3>
+</div>
 
-> **Play Live Beta:** https://just-following-orders-zcfsoa.freebuff.site/
-
-**Just Following Orders** is a first-person, low-poly 3D Pacific naval voyage. You play as a crewman who follows the Captain's orders across sunset, fog, and storm. The game runs entirely in the browser. There are no installs, accounts, or external assets.
-
+---
 ## Controls
 
 | Key / Action | Function |
