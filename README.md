@@ -1,4 +1,6 @@
 # Just Following Orders
+![App Icon](icon.png)
+
 
 ![Version](https://img.shields.io/badge/version-v0.1--beta-orange) ![Status](https://img.shields.io/badge/status-active%20work--in--progress-yellow)
 
