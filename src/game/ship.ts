@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { attachModel } from './models';
 import { CANNONS, CANNON_PIVOT_HEIGHT, SHIP, type CannonKey, type EnemyKind } from './types';
 
 type Std = THREE.MeshStandardMaterial;
@@ -38,6 +39,8 @@ export interface EnemyShipRig {
   fuse: Record<'port' | 'starboard', THREE.Group>;
   fuseMat: Record<'port' | 'starboard', THREE.MeshBasicMaterial>;
   lanternLight: THREE.PointLight;
+  lanternGlow: THREE.Sprite;
+  lanternGlowMat: THREE.SpriteMaterial;
   sailMats: Std[];
 }
 
@@ -481,11 +484,19 @@ export function buildPlayerShip(): PlayerShipRig {
   kegGroup.position.set(SHIP.keg.x, SHIP.quarterY, SHIP.keg.z);
   const kegBody = standard('#8b5a37');
   const bandMat = standard('#e5362f', { emissive: '#ff2412', emissiveIntensity: 0.22, roughness: 0.38, metalness: 0.25 });
-  cyl(kegGroup, 0.38, 0.42, 1.25, 8, kegBody, 0, 0.63, 0);
+  const kegVisual = new THREE.Group();
+  kegGroup.add(kegVisual);
+  cyl(kegVisual, 0.38, 0.42, 1.25, 8, kegBody, 0, 0.63, 0);
+  cyl(kegVisual, 0.3, 0.34, 0.09, 8, woodDark, 0, 1.28, 0);
   for (const y of [0.22, 0.63, 1.04]) {
     cyl(kegGroup, 0.432 - Math.abs(y - 0.63) * 0.03, 0.445 - Math.abs(y - 0.63) * 0.03, 0.11, 8, bandMat, 0, y, 0);
   }
-  cyl(kegGroup, 0.3, 0.34, 0.09, 8, woodDark, 0, 1.28, 0);
+  attachModel(kegGroup, 'barrel.glb', { height: 1.24, rotateY: Math.PI * 0.25 }, (model) => {
+    // Narrow the barrel so the glowing red warning bands sit snug around it.
+    model.scale.x *= 0.62;
+    model.scale.z *= 0.62;
+    kegVisual.visible = false;
+  });
   const fuseMat = standard('#2b2219', { emissive: '#ff5a1f', emissiveIntensity: 0 });
   cyl(kegGroup, 0.035, 0.045, 0.32, 4, fuseMat, 0.08, 1.45, 0.02, 0.22, 0, -0.25);
   addMesh(kegGroup, new THREE.IcosahedronGeometry(0.07, 0), fuseMat, 0.145, 1.6, 0.02, 0, 0, 0, false);
@@ -566,6 +577,29 @@ export function buildPlayerShip(): PlayerShipRig {
 
   // A crew-less ship's bell by the wheelhouse, purely decorative.
   addMesh(group, new THREE.ConeGeometry(0.16, 0.26, 6), brass, 1.95, SHIP.quarterY + 1.42, -6.95);
+
+  // Low cargo props by the rails: real low-poly models with procedural fallback.
+  const propCrateGroup = new THREE.Group();
+  propCrateGroup.position.set(2.25, SHIP.deckY, 4.75);
+  const propCrateFallback = new THREE.Group();
+  box(propCrateFallback, 0.72, 0.56, 0.72, wood, 0, 0.28, 0);
+  box(propCrateFallback, 0.78, 0.08, 0.78, woodLight, 0, 0.56, 0);
+  propCrateGroup.add(propCrateFallback);
+  group.add(propCrateGroup);
+  attachModel(propCrateGroup, 'crate.glb', { width: 0.78, rotateY: 0.3 }, () => {
+    propCrateFallback.visible = false;
+  });
+  const propBarrelGroup = new THREE.Group();
+  propBarrelGroup.position.set(-2.25, SHIP.deckY, 4.4);
+  const propBarrelFallback = new THREE.Group();
+  cyl(propBarrelFallback, 0.3, 0.34, 0.86, 8, wood, 0, 0.43, 0);
+  cyl(propBarrelFallback, 0.33, 0.35, 0.08, 8, iron, 0, 0.22, 0);
+  cyl(propBarrelFallback, 0.32, 0.33, 0.08, 8, iron, 0, 0.64, 0);
+  propBarrelGroup.add(propBarrelFallback);
+  group.add(propBarrelGroup);
+  attachModel(propBarrelGroup, 'barrel.glb', { height: 0.88, rotateY: 0.4 }, () => {
+    propBarrelFallback.visible = false;
+  });
 
   // Cannons: port, starboard, and bow swivel.
   const cannons = {} as Record<CannonKey, CannonRig>;
@@ -730,25 +764,50 @@ export function buildEnemyShip(kind: EnemyKind): EnemyShipRig {
     box(group, 0.25 * L, 0.055 * L, 0.25 * L, brass, s * 1.25 * W, qY + 1.57 * L, -4.05 * L);
     addMesh(group, new THREE.ConeGeometry(0.18 * L, 0.14 * L, 4), brass, s * 1.25 * W, qY + 1.67 * L, -4.05 * L);
   }
+  // Everything above this line is the procedural look. If the GLB loads,
+  // that group is hidden and the real low-poly ship takes its place.
+  const visual = new THREE.Group();
+  for (const child of [...group.children]) visual.add(child);
+  group.add(visual);
+
   const lanternLight = new THREE.PointLight('#ffae45', kind === 'sloop' ? 26 : 42, 22 * L, 2);
   lanternLight.position.set(0, qY + 1.3 * L, -4.0 * L);
   group.add(lanternLight);
 
+  // Unfogged additive halo so the stern lanterns pop through storm murk.
+  const lanternGlowMat = new THREE.SpriteMaterial({
+    map: getGlintTexture(),
+    color: '#ffb347',
+    transparent: true,
+    opacity: 0.6,
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+  const lanternGlow = new THREE.Sprite(lanternGlowMat);
+  lanternGlow.position.copy(lanternLight.position);
+  lanternGlow.scale.setScalar(kind === 'sloop' ? 2.4 : 3.2);
+  lanternGlow.renderOrder = 8;
+  group.add(lanternGlow);
+
   // Fuse flashes on both sides (shown while the enemy telegraphs a shot).
   const fuseGeo = new THREE.IcosahedronGeometry(0.34, 1);
-  const haloGeo = new THREE.IcosahedronGeometry(0.7, 1);
+  const haloGeo = new THREE.IcosahedronGeometry(0.78, 1);
   const makeFuse = (side: number) => {
     const f = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color: '#ff8a1f', transparent: true, opacity: 1 });
+    const mat = new THREE.MeshBasicMaterial({ color: '#ff9a2e', transparent: true, opacity: 1, fog: false });
     const haloMat = new THREE.MeshBasicMaterial({
       color: '#ffb347',
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.42,
       depthWrite: false,
+      depthTest: false,
       blending: THREE.AdditiveBlending,
+      fog: false,
     });
-    addMesh(f, fuseGeo, mat, 0, 0, 0, 0, 0, 0, false, false);
-    addMesh(f, haloGeo, haloMat, 0, 0, 0, 0, 0, 0, false, false);
+    addMesh(f, fuseGeo, mat, 0, 0, 0, 0, 0, 0, false, false).renderOrder = 9;
+    addMesh(f, haloGeo, haloMat, 0, 0, 0, 0, 0, 0, false, false).renderOrder = 9;
     f.position.set(side * (1.52 * W + 0.16), deckY + 0.98, 0.25 * L);
     f.visible = false;
     group.add(f);
@@ -757,8 +816,25 @@ export function buildEnemyShip(kind: EnemyKind): EnemyShipRig {
   const stbd = makeFuse(1);
   const port = makeFuse(-1);
   // A few crate details on deck.
-  box(group, 0.55 * W, 0.42 * L, 0.55 * W, woodLight, 0.55 * W, deckY + 0.22 * L, -1.55 * L);
-  box(group, 0.5 * W, 0.36 * L, 0.5 * W, cream, -0.6 * W, deckY + 0.2 * L, -1.5 * L, 0, 0.3, 0, false);
+  box(visual, 0.55 * W, 0.42 * L, 0.55 * W, woodLight, 0.55 * W, deckY + 0.22 * L, -1.55 * L);
+  box(visual, 0.5 * W, 0.36 * L, 0.5 * W, cream, -0.6 * W, deckY + 0.2 * L, -1.5 * L, 0, 0.3, 0, false);
+
+  // Real low-poly ship model. If it fails, the procedural ship stays visible.
+  attachModel(
+    group,
+    kind === 'sloop' ? 'ship-pirate-small.glb' : 'ship-pirate-medium.glb',
+    { length: kind === 'sloop' ? 9.6 : 15.5, y: kind === 'sloop' ? -0.55 : -0.9, rotateY: 0 },
+    () => {
+      visual.visible = false;
+      // Move the telegraphs out to the model's gunwale so they read clearly.
+      const sideX = kind === 'sloop' ? 2.42 : 3.35;
+      const fuseY = kind === 'sloop' ? 1.25 : 1.85;
+      port.group.position.set(-sideX, fuseY, 0.2);
+      stbd.group.position.set(sideX, fuseY, 0.2);
+      lanternGlow.position.set(0, kind === 'sloop' ? 4.4 : 6.2, kind === 'sloop' ? -3.1 : -3.6);
+      lanternLight.position.set(0, kind === 'sloop' ? 4.3 : 6.1, kind === 'sloop' ? -3.0 : -3.5);
+    },
+  );
 
   return {
     group,
@@ -766,6 +842,8 @@ export function buildEnemyShip(kind: EnemyKind): EnemyShipRig {
     fuse: { port: port.group, starboard: stbd.group },
     fuseMat: { port: port.mat, starboard: stbd.mat },
     lanternLight,
+    lanternGlow,
+    lanternGlowMat,
     sailMats,
   };
 }
@@ -867,12 +945,17 @@ export function buildManifestCrate(): FloatPropRig {
   const slat = standard('#5d3c22');
   const paper = standard('#fff2c2', { emissive: '#ffd77a', emissiveIntensity: 1.1, roughness: 0.5 });
   const brass = standard('#d6a13f', { metalness: 0.6, roughness: 0.35 });
-  box(group, 0.9, 0.58, 0.68, wood, 0, 0.08, 0);
-  for (const x of [-0.36, 0.36]) box(group, 0.1, 0.64, 0.74, slat, x, 0.08, 0);
-  for (const z of [-0.26, 0.26]) box(group, 0.94, 0.1, 0.09, slat, 0, 0.08, z);
-  box(group, 0.94, 0.1, 0.09, slat, 0, 0.4, 0.0);
-  box(group, 0.42, 0.025, 0.32, paper, 0.02, 0.39, 0.05, 0, 0.2, 0);
-  box(group, 0.15, 0.16, 0.06, brass, 0, 0.16, 0.37);
+  const visual = new THREE.Group();
+  group.add(visual);
+  box(visual, 0.9, 0.58, 0.68, wood, 0, 0.08, 0);
+  for (const x of [-0.36, 0.36]) box(visual, 0.1, 0.64, 0.74, slat, x, 0.08, 0);
+  for (const z of [-0.26, 0.26]) box(visual, 0.94, 0.1, 0.09, slat, 0, 0.08, z);
+  box(visual, 0.94, 0.1, 0.09, slat, 0, 0.4, 0.0);
+  box(visual, 0.42, 0.025, 0.32, paper, 0.02, 0.39, 0.05, 0, 0.2, 0);
+  box(visual, 0.15, 0.16, 0.06, brass, 0, 0.16, 0.37);
+  attachModel(group, 'crate.glb', { width: 0.96, rotateY: 0.25 }, () => {
+    visual.visible = false;
+  });
   const glowMat = new THREE.MeshBasicMaterial({
     color: '#ffe19a',
     transparent: true,

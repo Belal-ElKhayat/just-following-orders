@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameAudio } from '../audio';
 import type { ModalContent, UI } from '../ui';
 import { Effects } from './effects';
+import { attachModel } from './models';
 import { Ocean } from './ocean';
 import {
   buildBottle,
@@ -186,6 +187,10 @@ export class Game {
   private countdownActive = false;
   private visualTime = 0;
   private shake = 0;
+  private hitstop = 0;
+  private slowmo = 0;
+  private wakeTimer = 0;
+  private readonly islandGroup = new THREE.Group();
 
   // Story flags.
   private order1Given = false;
@@ -321,6 +326,28 @@ export class Game {
       this.wakeStrips.push({ mesh, back: def.back, side: def.side, spread: def.spread, angle: def.angle });
     }
 
+    // Distant low-poly island silhouettes on the horizon. They travel with the
+    // ship's world position so they stay far outside playable space.
+    this.scene.add(this.islandGroup);
+    const islandDefs: { file: string; x: number; z: number; width: number; rot: number }[] = [
+      { file: 'rocks-a.glb', x: -105, z: -90, width: 34, rot: 0.6 },
+      { file: 'rocks-b.glb', x: 118, z: -54, width: 42, rot: 2.4 },
+      { file: 'rocks-c.glb', x: -86, z: 112, width: 28, rot: 4.1 },
+    ];
+    for (const def of islandDefs) {
+      attachModel(
+        this.islandGroup,
+        def.file,
+        { width: def.width, rotateY: def.rot, x: def.x, y: -2.4, z: def.z, tint: '#33475c' },
+        (model) => {
+          model.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (mesh.isMesh) mesh.castShadow = false;
+          });
+        },
+      );
+    }
+
     // Props and collectibles.
     this.duckRig = buildDuck();
     this.bottleRig = buildBottle();
@@ -359,8 +386,17 @@ export class Game {
   private readonly loop = () => {
     requestAnimationFrame(this.loop);
     const now = performance.now();
-    const dt = Math.min(Math.max(0, (now - this.lastFrameTime) / 1000), 0.05);
+    const rawDt = Math.min(Math.max(0, (now - this.lastFrameTime) / 1000), 0.05);
     this.lastFrameTime = now;
+    let dt = rawDt;
+    if (this.hitstop > 0) {
+      this.hitstop = Math.max(0, this.hitstop - rawDt);
+      dt *= 0.05;
+    }
+    if (this.slowmo > 0) {
+      this.slowmo = Math.max(0, this.slowmo - rawDt);
+      dt *= 0.36;
+    }
     if (this.mode === 'MENU') {
       this.updateMenu(dt);
     } else if (this.isActive() && !this.modalOpen) {
@@ -569,7 +605,7 @@ export class Game {
     this.ocean.update(dt, this.shipPos.x, this.shipPos.z, this.camera);
     this.applyShipTransform(dt, true);
     this.updateCommonVisuals(dt, true);
-    this.updateWake();
+    this.updateWake(dt);
     this.updateFloatingProps(dt);
     this.updateWhale(dt);
     this.effects.update(dt);
@@ -607,7 +643,7 @@ export class Game {
     this.ocean.update(dt, this.shipPos.x, this.shipPos.z, this.camera);
     this.applyShipTransform(dt, false);
     this.updateCommonVisuals(dt, false);
-    this.updateWake();
+    this.updateWake(dt);
     this.updateStory(dt);
     if (this.mode === 'ENDING') return;
 
@@ -753,6 +789,7 @@ export class Game {
   private updateCommonVisuals(dt: number, menu: boolean) {
     const t = this.visualTime;
     const rig = this.shipRig;
+    this.islandGroup.position.set(this.shipPos.x, 0, this.shipPos.z);
 
     // Sail billows more in the storm.
     rig.sail.scale.z = 1 + Math.sin(t * 1.5) * 0.07 + this.ocean.storm * 0.16;
@@ -798,7 +835,7 @@ export class Game {
     rig.keg.fuseMat.emissiveIntensity = damp(rig.keg.fuseMat.emissiveIntensity, kegHot ? 1.2 + hotPulse * 1.6 : 0, 5, dt);
   }
 
-  private updateWake() {
+  private updateWake(dt: number) {
     const fx = Math.sin(this.heading);
     const fz = Math.cos(this.heading);
     const rx = Math.cos(this.heading);
@@ -810,6 +847,47 @@ export class Game {
       strip.mesh.rotation.set(-Math.PI / 2, this.heading + strip.angle, 0, 'YXZ');
     }
     this.wakeMat.opacity = 0.2 + this.ocean.storm * 0.08;
+
+    // Foam puffs trailing the player and enemy hulls. More sea state = more foam.
+    this.wakeTimer -= dt;
+    if (this.wakeTimer > 0) return;
+    this.wakeTimer = 0.085;
+    const sea = 0.8 + this.ocean.storm * 0.65 + this.ocean.mist * 0.25;
+    this.tmpA.set(0, 0, -9.2);
+    this.shipRig.group.localToWorld(this.tmpA);
+    this.effects.wakeFoam(
+      this.tmpA.x,
+      this.ocean.waveHeight(this.tmpA.x, this.tmpA.z) + 0.1,
+      this.tmpA.z,
+      -fx * 1.4,
+      -fz * 1.4,
+      sea,
+    );
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.tmpB.set(side * 2.25, 0, 8.4);
+    this.shipRig.group.localToWorld(this.tmpB);
+    this.effects.wakeFoam(
+      this.tmpB.x,
+      this.ocean.waveHeight(this.tmpB.x, this.tmpB.z) + 0.08,
+      this.tmpB.z,
+      rx * side * 1.8 + fx * 1.2,
+      rz * side * 1.8 + fz * 1.2,
+      sea * 0.75,
+    );
+    for (const e of this.enemies) {
+      if (e.dying) continue;
+      const back = e.kind === 'sloop' ? 4.4 : 7.2;
+      const ex = e.group.position.x - Math.sin(e.heading) * back;
+      const ez = e.group.position.z - Math.cos(e.heading) * back;
+      this.effects.wakeFoam(
+        ex,
+        this.ocean.waveHeight(ex, ez) + 0.09,
+        ez,
+        -Math.sin(e.heading) * 1.1,
+        -Math.cos(e.heading) * 1.1,
+        sea * (e.kind === 'sloop' ? 0.9 : 1.25),
+      );
+    }
   }
 
   private stationPoint(f: number, r: number, out: THREE.Vector3, anchorHeading = this.heading) {
@@ -1401,22 +1479,27 @@ export class Game {
 
   private makeBarrel() {
     const group = new THREE.Group();
+    const visual = new THREE.Group();
+    group.add(visual);
     const body = standard('#8a5a34');
     const band = standard('#c23b2e', { emissive: '#5e100b', emissiveIntensity: 0.25 });
     const top = standard('#a87443');
-    const addCyl = (rt: number, rb: number, h: number, mat: THREE.Material, y: number) => {
+    const addCyl = (parent: THREE.Object3D, rt: number, rb: number, h: number, mat: THREE.Material, y: number) => {
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), mat);
       mesh.position.y = y;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      group.add(mesh);
+      parent.add(mesh);
       return mesh;
     };
-    addCyl(0.44, 0.5, 1.05, body, 0.55);
-    addCyl(0.49, 0.51, 0.12, band, 0.2);
-    addCyl(0.47, 0.48, 0.12, band, 0.9);
-    addCyl(0.36, 0.4, 0.08, top, 1.1);
-    const pole = addCyl(0.026, 0.026, 0.95, top, 1.58);
+    addCyl(visual, 0.44, 0.5, 1.05, body, 0.55);
+    addCyl(visual, 0.49, 0.51, 0.12, band, 0.2);
+    addCyl(visual, 0.47, 0.48, 0.12, band, 0.9);
+    addCyl(visual, 0.36, 0.4, 0.08, top, 1.1);
+    attachModel(group, 'barrel.glb', { height: 1.05, rotateY: 0.2 }, () => {
+      visual.visible = false;
+    });
+    const pole = addCyl(group, 0.026, 0.026, 0.95, top, 1.58);
     pole.castShadow = false;
     const flagMat = new THREE.MeshStandardMaterial({
       color: '#ffd27a',
@@ -1473,6 +1556,7 @@ export class Game {
     this.tmpA.set(at.x, at.y + 0.55, at.z);
     this.effects.woodHit(this.tmpA, 0.95);
     this.effects.splash(at, 0.8);
+    this.hitstop = Math.max(this.hitstop, 0.045);
     this.audio.woodHit();
     this.audio.splash();
     const remaining = this.barrels.filter((b) => b.active).length;
@@ -1532,6 +1616,7 @@ export class Game {
     this.lastReloadShown = -1;
     this.recoil = 1;
     this.shake = Math.max(this.shake, 0.2);
+    this.hitstop = Math.max(this.hitstop, 0.04);
     this.applyCannonPose();
     this.effects.muzzle(muzzle, dirWorld);
     this.audio.cannon();
@@ -1587,6 +1672,7 @@ export class Game {
             if (p.distanceToSquared(this.tmpA) <= reach * reach) {
               this.shotsHit += 1;
               this.effects.woodHit(p, e.kind === 'frigate' ? 1.5 : 1);
+              this.hitstop = Math.max(this.hitstop, 0.055);
               this.audio.woodHit();
               this.deactivateBall(ball);
               this.hitEnemy(e, 25);
@@ -1756,6 +1842,12 @@ export class Game {
       );
       g.updateMatrixWorld(true);
 
+      // Lanterns and halos burn brighter through the storm murk.
+      const storm = clamp(this.ocean.storm, 0, 1);
+      e.rig.lanternGlowMat.opacity = 0.5 + storm * 0.5 + Math.sin(t * 7 + e.id) * 0.07;
+      e.rig.lanternGlow.scale.setScalar((sloop ? 2.4 : 3.2) * (1 + storm * 0.7));
+      e.rig.lanternLight.intensity = (sloop ? 26 : 42) * (1 + storm * 0.95);
+
       // Firing is frozen once an ending is in motion.
       if (this.pendingEnding) {
         e.fuse = null;
@@ -1769,7 +1861,8 @@ export class Game {
         const side = e.fuseSide;
         const fuseGroup = e.rig.fuse[side];
         fuseGroup.visible = true;
-        const flick = 0.9 + 0.3 * Math.sin(t * 46 + e.id);
+        const stormBoost = 1 + clamp(this.ocean.storm, 0, 1) * 0.65;
+        const flick = (0.9 + 0.3 * Math.sin(t * 46 + e.id)) * stormBoost;
         fuseGroup.scale.setScalar(flick);
         e.rig.fuseMat[side].opacity = 0.72 + 0.28 * Math.sin(t * 39 + e.id * 2);
         if (e.fuse <= 0) {
@@ -1863,6 +1956,7 @@ export class Game {
     this.ui.setHull(this.hull, this.maxHull);
     this.ui.damage();
     this.shake = Math.max(this.shake, 0.65);
+    this.hitstop = Math.max(this.hitstop, 0.05);
     this.ui.toast(`Hull hit! −${amount} HP`, 1800);
     if (this.hull <= 0) this.finishRun('sunk');
   }
@@ -1876,7 +1970,9 @@ export class Game {
     this.ui.setTargetHealth(null, null);
     this.ui.setObjective('The powder keg is lit!');
     this.hideDots();
-    this.pendingEnding = { kind: 'mutiny', timer: 1.95 };
+    // Slow-motion beat before the Broken Chain summary card.
+    this.pendingEnding = { kind: 'mutiny', timer: 0.62 };
+    this.slowmo = 1.05;
     this.keys.clear();
     this.rightMouseDown = false;
     this.reload = 0;
@@ -1887,16 +1983,11 @@ export class Game {
     this.shipRig.keg.group.visible = false;
     this.tmpA.set(SHIP.keg.x, SHIP.keg.targetY, SHIP.keg.z);
     this.shipRig.group.localToWorld(this.tmpA);
-    this.effects.explosion(this.tmpA, 2.5);
-    this.tmpB.copy(this.tmpA);
-    this.tmpB.x += 0.8;
-    this.tmpB.y += 0.9;
-    this.tmpB.z -= 0.5;
-    this.effects.explosion(this.tmpB, 1.5);
+    this.effects.kegBlast(this.tmpA, 1.25);
     this.audio.explosion();
     this.audio.woodHit();
-    this.ui.flash(0.92);
-    this.shake = 1.35;
+    this.ui.flash(1);
+    this.shake = 1.75;
   }
 
   private triggerCaptainJustice() {
@@ -2025,6 +2116,8 @@ export class Game {
     this.reload = 0;
     this.recoil = 0;
     this.shake = 0;
+    this.hitstop = 0;
+    this.slowmo = 0;
     this.currentCannon = null;
     this.lastReloadShown = -2;
     this.cannonOffset = 0;
@@ -2163,6 +2256,8 @@ export class Game {
     this.reload = 0;
     this.recoil = 0;
     this.shake = 0;
+    this.hitstop = 0;
+    this.slowmo = 0;
     this.steerInput = 0;
     this.lastPrompt = null;
     this.lastReloadShown = -2;
@@ -2232,11 +2327,16 @@ export class Game {
   }
 
   private disposeGroup(root: THREE.Object3D) {
+    root.userData.disposed = true;
     root.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.geometry.dispose();
         const mats = Array.isArray(child.material) ? child.material : [child.material];
-        for (const mat of mats) mat.dispose();
+        for (const mat of mats) {
+          const std = mat as THREE.MeshStandardMaterial;
+          std.map?.dispose();
+          mat.dispose();
+        }
       }
     });
     root.removeFromParent();

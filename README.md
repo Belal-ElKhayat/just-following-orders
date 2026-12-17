@@ -1,17 +1,11 @@
-<div align="center">
-  <img src="icon.png" alt="Just Following Orders Banner" width="700">
+# Just Following Orders
 
-  <p>
-    <img src="https://img.shields.io/badge/version-v0.1--beta-orange" alt="Version">
-    <img src="https://img.shields.io/badge/status-active%20work--in--progress-yellow" alt="Status">
-  </p>
+![icon](icon.png)
 
-  <h3>
-    🚢 <a href="https://just-following-orders-zcfsoa.freebuff.site/">Play Live Beta in Browser</a>
-  </h3>
-</div>
+> **Play Live Beta:** https://just-following-orders-zcfsoa.freebuff.site/
 
----
+**Just Following Orders** is a first-person, low-poly 3D Pacific naval voyage. You play as a crewman who follows the Captain's orders across sunset, fog, and storm. The game runs entirely in the browser. There are no installs or accounts.
+
 ## Controls
 
 | Key / Action | Function |
@@ -23,11 +17,19 @@
 | `Right-Click` / `Shift` | Spyglass |
 | `Esc` | Pause |
 
+## What's New in v0.2-beta
+
+- **Low-poly GLB models** for Act 2 sloop, Act 4 frigate, barrels, crates, floating manifest crate, powder keg, and distant island silhouettes. Each model falls back to a procedural mesh if loading fails.
+- **Wake foam** trails behind the player ship and enemy hulls.
+- **Hitstop and screen shake** on cannon hits, hull damage, and barrel hits.
+- **Bigger Powder Keg finale** — expanding fireballs, shock rings, slow motion, and a longer reveal on the mutiny ending.
+- **Storm readability** — glowing lantern and fuse telegraphs stay visible through fog.
+
 ## Tech Stack
 
 - **Vite** — dev server and build tooling
 - **TypeScript** — type-safe game code
-- **Three.js** — 3D rendering
+- **Three.js** — 3D rendering and GLTF model loading
 - **Tailwind CSS** — UI styling
 - **Web Audio API** — synthesized sound effects
 
@@ -51,9 +53,22 @@ Build for production:
 npm run build
 ```
 
+Check types:
+
+```sh
+npm run typecheck
+```
+
+## Project Layout
+
+- `src/` — game source (main loop, ocean, ship rigs, effects, models, UI, audio)
+- `public/models/` — low-poly GLB models and shared color texture
+- `assets/` — raw model packs (zips and extracted files are ignored by git)
+- `worker/` — Cloudflare Worker entry for Sites
+
 ## Beta Roadmap
 
-This is an active work-in-progress (v0.1-beta). Planned improvements include more acts and encounters, additional endings, richer audio, and polish based on playtest feedback. Feedback and bug reports are welcome.
+This is an active work-in-progress (v0.2-beta). Planned improvements include more acts and encounters, additional endings, richer audio, and polish based on playtest feedback. Feedback and bug reports are welcome.
 
 ## License
 

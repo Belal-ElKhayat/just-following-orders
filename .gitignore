@@ -5,3 +5,5 @@ dist/
 !.env.example
 /freebuff-sites-build/
 .freebuff/
+assets/*.zip
+assets/_extracted/
